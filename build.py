@@ -1445,7 +1445,35 @@ def _build_nl_upsert_block(spec):
         lines.append(f"")
         lines.append(f"# Upsert cice_params in user_nl_cice")
         lines.extend(_nl_upsert_lines(cice_params, target='user_nl_cice'))
+    lines.extend(_docn_force_restart_lines(spec))
     return lines
+
+
+def _docn_force_restart_lines(spec):
+    """
+    A hybrid start must carry the reference case's slab-ocean state. CESM's
+    docn reads its restart (docn.r) only on continue/branch runs; ExoCAM's
+    src.docn/docn_comp_mod.F90 adds `force_restart` to read it on a hybrid too.
+    The stock cam_aqua_fv and cam_mixed_fv namelists ship
+    `force_restart = .false.`, so a hybrid newcase silently started SOM from
+    the forcing file's Earth SST (incident 2026-11-26: the v10 aqua respins
+    began at ~290 K against parents at 322-374 K). Set it .true. for every
+    hybrid case whose user_nl_docn carries the key. A config without the key
+    (no ExoCAM docn, or no docn at all) is left alone: an unknown namelist
+    variable would abort docn.
+    """
+    if str(spec.get('run_type', '')).lower() != 'hybrid':
+        return []
+    pat = '^[[:space:]]*force_restart[[:space:]]*='
+    return [
+        "",
+        "# Hybrid start: docn must read the reference case's docn.r (slab-ocean",
+        "# state), or SOM restarts from the forcing file's SST.",
+        f'if [ -f user_nl_docn ] && grep -qE "{pat}" user_nl_docn; then',
+        f'  sed -i -E "/{pat}/d" user_nl_docn',
+        '  echo "force_restart = .true." >> user_nl_docn',
+        'fi',
+    ]
 
 
 def _format_nl_value(val):
