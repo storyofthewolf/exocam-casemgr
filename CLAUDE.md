@@ -577,6 +577,12 @@ Cases scanned before `run_type` support was added will not have `run_type`, `run
 ### `n68equiv.haze` registered as `n68equiv` (scan.py)
 `scan.py` does not distinguish the `.haze` suffix in `-usr_src` paths. No fix planned — `n68equiv.haze` is expected to merge into `n68equiv` in a future ExoRT update.
 
+### Newcase template: one shared exoplanet_mod.F90 (ExoCAM 2.0)
+On ExoCAM `refactor` the FV configs have no `exoplanet_mod.F90` of their own: one shared copy in `cesm1.2.1/SourceMods/src.share/`, plus each config's `configs/<cfg>/exoplanet_values`. `config_exoplanet_template` runs ExoCAM's `install_sourcemods.sh` once per config into a temporary directory and returns the assembled file, and `render_exoplanet_mod` applies the matrix on top as for a 1.x config. An installer error stops generate. A config with its own file (every 1.x config) is read directly, as before. The values are ExoCAM's to set, not the registry's.
+
+### Newcase namelists: shared files plus the config's lines (ExoCAM 2.0)
+On ExoCAM `refactor` the namelists are `cesm1.2.1/namelist_files/` plus each config's own lines in `configs/<cfg>/namelist_files/`. STEP 2 of a newcase script runs `install_namelists.sh ${CONFIG_TYPE} ${CASEROOT}/${CASE}` after `install_sourcemods.sh`, because its ozone check reads the case's `exoplanet_mod.F90`; a tree without the script (1.x) still gets `cp namelist_files/*`. The later upserts (ncdata, ozone defaults, `nl_*_params`) delete and append by key, so they work the same on the assembled files. `diff.py` compares a case's namelists with the installers' output for its config (`namelist_reference_dir`), falling back to `configs/<cfg>/namelist_files` if they fail. Mixed's `orb_iyear = 2000` makes `exo_eccen`/`exo_obliq`/`exo_mvelp` inert; `_orbit_ignored_warnings` warns (generate and --verify) when a matrix sets one of them and the case's `user_nl_cpl` (config files via `config_cpl_files`, or the clone source's) has `orb_iyear >= 0`.
+
 ### diff.py: the ExoCAM 2.0 layout
 `diff.py` takes a case's `exocam_root`/`exort_root` from `package_roots` for its `exort_pkg` (`roots_for_package`), and `find_exocam_counterpart` falls back from `configs/<cfg>/SourceMods` to the shared `cesm1.2.1/SourceMods` tree, so a 2.0 case's shared files compare as `IDENTICAL`/`MODIFIED`, not `CASE ONLY`. It does not read `COMPONENTS`: a shared file of a component the config does not install still counts as found.
 

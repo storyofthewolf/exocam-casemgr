@@ -137,6 +137,46 @@ def find_exocam_counterpart(filename, component, exocam_sm_root):
         os.path.normpath(exocam_sm_root)))), 'SourceMods', component, filename)
     return shared if os.path.isfile(shared) else None
 
+
+_NL_REFS = {}
+
+
+def namelist_reference_dir(exocam_root, config_type):
+    """Directory holding the namelists a fresh case of config_type receives.
+
+    1.x layout: configs/<cfg>/namelist_files. ExoCAM 2.0 layout (COMPONENTS
+    and install_namelists.sh): shared files plus the config's lines, so the
+    reference is what ExoCAM's installers write; they are run once per config
+    into a temporary case directory (SourceMods first, for the ozone check).
+    If they fail, the config's own files are used and a note goes to stderr."""
+    cesm = os.path.join(exocam_root, 'cesm1.2.1')
+    own = os.path.join(cesm, 'configs', config_type, 'namelist_files')
+    nl_installer = os.path.join(cesm, 'install_namelists.sh')
+    if not (os.path.isfile(os.path.join(cesm, 'configs', config_type, 'COMPONENTS'))
+            and os.path.isfile(nl_installer)):
+        return own
+    key = (os.path.realpath(cesm), config_type)
+    if key not in _NL_REFS:
+        import atexit
+        import shutil
+        import tempfile
+        tmp = tempfile.mkdtemp(prefix=f'namelists.{config_type}.')
+        atexit.register(shutil.rmtree, tmp, True)
+        os.makedirs(os.path.join(tmp, 'SourceMods'))
+        for cmd in (['sh', os.path.join(cesm, 'install_sourcemods.sh'), config_type,
+                     os.path.join(tmp, 'SourceMods')],
+                    ['sh', nl_installer, config_type, tmp]):
+            r = subprocess.run(cmd, capture_output=True, text=True)
+            if r.returncode != 0:
+                print(f"note: {' '.join(cmd[1:2])} failed ({(r.stderr or r.stdout).strip()}); "
+                      f"comparing namelists against {own}", file=sys.stderr)
+                _NL_REFS[key] = own
+                break
+        else:
+            _NL_REFS[key] = tmp
+    return _NL_REFS[key]
+
+
 def normalize_lines(text):
     """Strip trailing whitespace from each line. Used to ignore cosmetic whitespace-only diffs."""
     return [line.rstrip() for line in text.splitlines()]
@@ -309,8 +349,7 @@ def cmd_summary(args, paths):
                 else:
                     print(f"  {'CASE ONLY':<14}  {fname:<40}  ({fmt_size(os.path.getsize(abs_path))})"); n_co += 1
             print()
-        nl_ref_dir = os.path.join(exocam_root, 'cesm1.2.1', 'configs',
-                                   config_type, 'namelist_files')
+        nl_ref_dir = namelist_reference_dir(exocam_root, config_type)
         print("namelists")
         if nl1:
             for fname, abs_path in sorted(nl1.items()):
@@ -387,8 +426,7 @@ def cmd_full(args, paths):
         if path1 is None:
             sys.exit(f"ERROR: '{target}' not found in SourceMods or namelists of case '{args.case}'")
         if target in nl1:
-            nl_ref_dir = os.path.join(exocam_root, 'cesm1.2.1', 'configs',
-                                      config_type, 'namelist_files')
+            nl_ref_dir = namelist_reference_dir(exocam_root, config_type)
             ref_path = os.path.join(nl_ref_dir, target)
             if os.path.isfile(ref_path):
                 r = subprocess.run(['diff', '-b', ref_path, path1])

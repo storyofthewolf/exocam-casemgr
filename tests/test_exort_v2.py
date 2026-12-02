@@ -260,6 +260,38 @@ class DiffTool(unittest.TestCase):
                              os.path.join(sm, 'src.share', 'exoplanet_mod.F90'))
             self.assertIsNone(diff.find_exocam_counterpart('nope.F90', 'src.cam', sm))
 
+    def _tree(self, d, nl_installer):
+        cesm = os.path.join(d, 'ExoCAM', 'cesm1.2.1')
+        write(os.path.join(cesm, 'install_sourcemods.sh'), 'exit 0\n')
+        write(os.path.join(cesm, 'install_namelists.sh'), nl_installer)
+        write(os.path.join(cesm, 'configs', 'cam_aqua_fv', 'COMPONENTS'), 'cam\n')
+        write(os.path.join(cesm, 'configs', 'cam_aqua_fv', 'namelist_files', 'user_nl_cam'), 'own\n')
+        diff._NL_REFS.clear()
+        return os.path.join(d, 'ExoCAM')
+
+    def test_namelist_reference_assembled(self):
+        # Phase 1 step 6: a case's namelists compare against what the installer writes
+        with tempfile.TemporaryDirectory() as d:
+            root = self._tree(d, 'printf "shared\\nown\\n" > "$2/user_nl_cam"\n')
+            ref = diff.namelist_reference_dir(root, 'cam_aqua_fv')
+            with open(os.path.join(ref, 'user_nl_cam')) as f:
+                self.assertEqual(f.read(), 'shared\nown\n')
+
+    def test_namelist_reference_falls_back(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self._tree(d, 'echo "ERROR: ozone" >&2; exit 1\n')
+            self.assertEqual(diff.namelist_reference_dir(root, 'cam_aqua_fv'),
+                             os.path.join(root, 'cesm1.2.1', 'configs', 'cam_aqua_fv',
+                                          'namelist_files'))
+
+    def test_namelist_reference_1x(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self._tree(d, 'exit 1\n')
+            os.remove(os.path.join(root, 'cesm1.2.1', 'install_namelists.sh'))
+            self.assertEqual(diff.namelist_reference_dir(root, 'cam_aqua_fv'),
+                             os.path.join(root, 'cesm1.2.1', 'configs', 'cam_aqua_fv',
+                                          'namelist_files'))
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -959,6 +959,89 @@ GAS_BAR_PARAMS = (
 )
 
 
+# The orbit: with orb_iyear >= 0 (user_nl_cpl) CESM computes Earth's orbit for
+# that year (Berger 1978) and shr_orb_mod ignores these three exoplanet_mod
+# parameters; only orb_iyear < 0 reads them. cam_mixed_fv ships 2000.
+ORBIT_EXO_PARAMS = ('exo_eccen', 'exo_obliq', 'exo_mvelp')
+
+
+def config_cpl_files(exocam_root, config):
+    """user_nl_cpl files a newcase of `config` receives, in install order:
+    the shared one (ExoCAM 2.0 layout), then the config's own. Missing files
+    are left out."""
+    cesm = os.path.join(exocam_root, 'cesm1.2.1')
+    cands = [os.path.join(cesm, 'namelist_files', 'user_nl_cpl'),
+             os.path.join(cesm, 'configs', config, 'namelist_files', 'user_nl_cpl')]
+    return [p for p in cands if os.path.isfile(p)]
+
+
+def _orb_iyear(cpl_files):
+    """The live orb_iyear set by these user_nl_cpl files (last wins), or None."""
+    value = None
+    for path in cpl_files:
+        with open(path) as f:
+            for line in f:
+                m = re.match(r"\s*orb_iyear\s*=\s*(-?\d+)", line, re.I)
+                if m:
+                    value = int(m.group(1))
+    return value
+
+
+def _orbit_ignored_warnings(spec, cpl_files):
+    """Warn when the matrix sets an orbit parameter that the case's
+    orb_iyear >= 0 makes inert (e.g. exo_obliq on cam_mixed_fv)."""
+    named = [k for k in ORBIT_EXO_PARAMS if k in spec]
+    if not named:
+        return []
+    year = _orb_iyear(cpl_files)
+    if year is None or year < 0:
+        return []
+    return [f"orbit: {', '.join(named)} has no effect: user_nl_cpl sets orb_iyear = "
+            f"{year}, so CESM uses Earth's orbit for that year and ignores "
+            f"{'/'.join(ORBIT_EXO_PARAMS)}. Set orb_iyear = -1 in user_nl_cpl to use them."]
+
+
+_ASSEMBLED_TEMPLATES = {}
+
+
+def config_exoplanet_template(configs_dir, config):
+    """Path of the exoplanet_mod.F90 a newcase of `config` starts from.
+
+    A config with its own SourceMods/src.share/exoplanet_mod.F90 (every 1.x
+    config, cam_aqua_se, circumbinary): that file. ExoCAM 2.0 layout (a
+    COMPONENTS file and no exoplanet_mod of its own): one shared file plus the
+    config's exoplanet_values, put together by ExoCAM's install_sourcemods.sh,
+    which is run once per config into a temporary directory so a casemgr case
+    starts from exactly what a manual install gets. render_exoplanet_mod then
+    applies the matrix on top, as for a 1.x config.
+
+    Returns the path; an installer failure raises SystemExit with its message.
+    A path that does not exist is returned unchanged for the caller to report.
+    """
+    own = os.path.join(configs_dir, config, 'SourceMods', 'src.share', 'exoplanet_mod.F90')
+    exocam_cesm = os.path.dirname(os.path.normpath(configs_dir))
+    installer = os.path.join(exocam_cesm, 'install_sourcemods.sh')
+    shared = os.path.join(exocam_cesm, 'SourceMods', 'src.share', 'exoplanet_mod.F90')
+    if (os.path.exists(own)
+            or not os.path.isfile(os.path.join(configs_dir, config, 'COMPONENTS'))
+            or not (os.path.isfile(installer) and os.path.isfile(shared))):
+        return own
+    key = (os.path.realpath(installer), config)
+    if key not in _ASSEMBLED_TEMPLATES:
+        import atexit
+        import shutil
+        import tempfile
+        tmp = tempfile.mkdtemp(prefix=f'exoplanet_mod.{config}.')
+        atexit.register(shutil.rmtree, tmp, True)
+        r = subprocess.run(['sh', installer, config, tmp],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            raise SystemExit(f"ERROR: {installer} {config} failed:\n"
+                             f"{(r.stderr or r.stdout).strip()}")
+        _ASSEMBLED_TEMPLATES[key] = os.path.join(tmp, 'src.share', 'exoplanet_mod.F90')
+    return _ASSEMBLED_TEMPLATES[key]
+
+
 def render_exoplanet_mod(template_path, spec, is_clone=False):
     """
     Read exoplanet_mod.F90 template, substitute values from spec.
@@ -2335,7 +2418,13 @@ def generate_shell_script(case_name, spec, registry, ic_file, outdir, exoplanet_
         "else",
         "  cp -r ${EXOCAM}/cesm1.2.1/configs/${CONFIG_TYPE}/SourceMods .",
         "fi",
-        "cp    ${EXOCAM}/cesm1.2.1/configs/${CONFIG_TYPE}/namelist_files/* .",
+        # Shared namelists (Phase 1 step 6): the shared files plus the config's
+        # own lines, after SourceMods (its ozone check reads exoplanet_mod).
+        "if [ -f ${EXOCAM}/cesm1.2.1/configs/${CONFIG_TYPE}/COMPONENTS ] && [ -f ${EXOCAM}/cesm1.2.1/install_namelists.sh ]; then",
+        "  sh ${EXOCAM}/cesm1.2.1/install_namelists.sh ${CONFIG_TYPE} ${CASEROOT}/${CASE}",
+        "else",
+        "  cp    ${EXOCAM}/cesm1.2.1/configs/${CONFIG_TYPE}/namelist_files/* .",
+        "fi",
         "",
         "# -----------------------------------------------------------",
         "# STEP 3: install modified exoplanet_mod.F90 and update paths",
@@ -2725,12 +2814,18 @@ def _generate_one_matrix(matrix_file, args, exp_matrices_dir, verify_only):
                        or (registry.get('paths', {}) or {}).get('exocam_root', ''))
         template_base = f"{exocam_root}/cesm1.2.1/configs" if exocam_root else None
         src_config = str(spec.get('config_type', '')).replace('_ne5', '').replace('_ne16', '')
-        newcase_template = (os.path.join(template_base, src_config, 'SourceMods',
-                                         'src.share', 'exoplanet_mod.F90')
+        newcase_template = (config_exoplanet_template(template_base, src_config)
                             if template_base and src_config else None)
         o_errors += _exort_v2_errors(spec, newcase_template)
         o_errors += _exort_rootdir_errors(
             spec, _effective_paths(registry, case_override).get('exort_root'))
+        if spec.get('clone'):
+            croot = _clone_source_root(spec, registry, case_override)
+            cpl_files = ([os.path.join(croot, str(spec['clone']), 'user_nl_cpl')]
+                         if croot else [])
+        else:
+            cpl_files = config_cpl_files(exocam_root, src_config) if exocam_root else []
+        d_warnings += _orbit_ignored_warnings(spec, cpl_files)
 
         if verify_only:
             paths = dict(registry.get('paths', {}))
