@@ -75,6 +75,7 @@ EXO_PARAMS = {
     'do_exo_gw', 'do_exo_simplevolc', 'do_carma_exort',
     'do_am_fixes', 'do_am_fix_lbl',
     'do_exo_clouds', 'do_exo_haze',
+    'do_exo_condense_co2',   # ExoCAM 2.0 co2-condense branch (EXOCAM2_PLAN.md Phase 3b)
     'Tmax', 'swFluxLimit', 'lwFluxLimit',
 }
 
@@ -130,6 +131,7 @@ PARAM_TYPES = {
     'do_carma_exort': 'bool',
     'do_am_fixes': 'bool', 'do_am_fix_lbl': 'bool',
     'do_exo_clouds': 'bool', 'do_exo_haze': 'bool',
+    'do_exo_condense_co2': 'bool',
     # matrix run/control fields
     'nlev': 'int', 'stop_n': 'int', 'rest_n': 'int', 'resubmit': 'int',
     'ntasks': 'int',

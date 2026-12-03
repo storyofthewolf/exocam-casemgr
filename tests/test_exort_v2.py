@@ -240,6 +240,10 @@ class ExoCAM2Template(unittest.TestCase):
         self.assertIn('do_exo_clouds', build.EXO_PARAMS)
         self.assertEqual(build.PARAM_TYPES['do_exo_haze'], 'bool')
 
+    def test_co2_condensation_is_matrix_settable(self):
+        self.assertIn('do_exo_condense_co2', build.EXO_PARAMS)
+        self.assertEqual(build.PARAM_TYPES['do_exo_condense_co2'], 'bool')
+
 
 class DiffTool(unittest.TestCase):
     def test_roots_for_package(self):
