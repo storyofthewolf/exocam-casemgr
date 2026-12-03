@@ -652,6 +652,26 @@ def resolve_case(base, overrides):
     return spec
 
 
+# CAM's advected-constituent count (pcnst) is fixed at configure time: CAM4
+# with RK clouds advects Q, CLDLIQ, CLDICE (3); MG adds NUMLIQ, NUMICE (5).
+# CO2 condensation (do_exo_condense_co2, ExoCAM co2-condense branch) adds the
+# CLDICE_CO2 tracer, so the case needs one more slot. Set it with -nadv (the
+# total), not -nadv_tt: build-namelist turns the test-tracer package on for
+# any -nadv_tt.
+STOCK_NADV = {'rk': 3, 'mg': 5}
+
+
+def _co2_condense_nadv_opt(spec):
+    """'-nadv N' for a CO2-condensing case, else ''."""
+    if str(spec.get('do_exo_condense_co2', 'false')).lower() != 'true':
+        return ''
+    scheme = spec.get('cloud_scheme', 'rk')
+    if scheme not in STOCK_NADV:
+        raise SystemExit(f"do_exo_condense_co2: no advected-tracer count known for "
+                         f"cloud_scheme '{scheme}'")
+    return f"-nadv {STOCK_NADV[scheme] + 1}"
+
+
 def compute_n2bar(spec):
     """Return explicit n2bar if set, else 1 - sum(others) for <=1 bar atmospheres."""
     if 'exo_n2bar_explicit' in spec:
@@ -2351,6 +2371,9 @@ def generate_shell_script(case_name, spec, registry, ic_file, outdir, exoplanet_
     nlev        = spec['nlev']
     phys        = cfg.get('phys', 'cam4')
     cloud_opts  = '-chem none -microphys mg1' if spec.get('cloud_scheme') == 'mg' else ''
+    nadv_opt    = _co2_condense_nadv_opt(spec)
+    if nadv_opt:
+        cloud_opts = f"{cloud_opts} {nadv_opt}".strip()
     pstd        = compute_pstd_from_spec(spec)
 
     # solar file: use spec override, or build default from registry
