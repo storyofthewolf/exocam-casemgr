@@ -209,6 +209,83 @@ def load_paths(args):
 # Disk usage helpers
 # ---------------------------------------------------------------------------
 
+def dir_usage(path):
+    """Return (bytes, entries) for everything under path; (0, 0) if absent.
+
+    entries counts every file, link and directory below path, plus path
+    itself: what a file-count (inode) quota charges. On Discover that quota
+    (600,000 on nobackup) binds long before the space quota does, so bytes
+    alone say little about where the pressure is. Symlinks are counted but
+    not followed.
+    """
+    if not os.path.lexists(path):
+        return 0, 0
+    total, entries = 0, 1
+    try:
+        with os.scandir(path) as it:
+            for entry in it:
+                entries += 1
+                try:
+                    if entry.is_dir(follow_symlinks=False):
+                        b, n = dir_usage(entry.path)
+                        total += b
+                        entries += n - 1      # entry itself already counted
+                    elif entry.is_file(follow_symlinks=False):
+                        total += entry.stat(follow_symlinks=False).st_size
+                except OSError:
+                    pass
+    except NotADirectoryError:
+        return os.lstat(path).st_size, 1
+    except OSError:
+        pass
+    return total, entries
+
+
+def parse_showquota(text, filesystem=None):
+    """Parse the file-count columns of NCCS `showquota` output.
+
+    Returns {'filesystem', 'used', 'quota', 'limit'} for `filesystem`, or for
+    the one named on the "$NOBACKUP is currently on <dnbNN>" line when it is
+    None. Returns None if neither can be found. A row looks like
+
+      dnb33      FILESET  3655714976  5368709120  5368709120    none |   353567   600000   610000    none
+    """
+    if filesystem is None:
+        m = re.search(r'\$NOBACKUP is currently on <([^>]+)>', text)
+        if not m:
+            return None
+        filesystem = m.group(1)
+    for line in text.splitlines():
+        if '|' not in line:
+            continue
+        left, right = line.split('|', 1)
+        lt, rt = left.split(), right.split()
+        if not lt or lt[0] != filesystem or len(rt) < 3:
+            continue
+        try:
+            used, quota, limit = (int(rt[0]), int(rt[1]), int(rt[2]))
+        except ValueError:
+            continue
+        return {'filesystem': filesystem, 'used': used, 'quota': quota, 'limit': limit}
+    return None
+
+
+def nobackup_file_quota(timeout=30):
+    """File-count quota of the $NOBACKUP fileset via `showquota`, or None.
+
+    None when showquota is not on PATH (any machine but Discover), fails,
+    times out, or prints nothing parseable. Never raises.
+    """
+    try:
+        r = subprocess.run(['showquota'], capture_output=True, text=True,
+                           timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode != 0:
+        return None
+    return parse_showquota(r.stdout)
+
+
 def dir_size_bytes(path):
     """Return total bytes under path, or 0 if path doesn't exist.
 

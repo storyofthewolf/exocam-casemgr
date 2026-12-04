@@ -67,7 +67,8 @@ from utils.manage_utils import (
     PRIMARY_HIST_STREAM, select_last_monthly_hist,
     ACTIVE_STATUSES, is_sandbox_case,
     DEFAULT_CONFIG, load_paths,
-    dir_size_bytes, fmt_size, list_files_with_size, discover_cases,
+    dir_size_bytes, dir_usage, nobackup_file_quota,
+    fmt_size, list_files_with_size, discover_cases,
     _hist_year, _hist_keep_years_filter, hist_info_line, restart_sets,
     preview_hint, announce_batch, _require_cases,
     case_root,
@@ -102,10 +103,15 @@ Run any subcommand with --help for full options, e.g.:
 # case_sizes (datamgr.py-local; not shared with runmgr.py)
 # ---------------------------------------------------------------------------
 
-def case_sizes(case, paths):
+REPORT_AREAS = ('casedir', 'bld', 'run', 'hist', 'logs', 'rest')
+
+
+def case_usage(case, paths):
     """
-    Return dict of size_bytes for each storage area of a case.
-    Keys: casedir, bld, run, hist, logs, rest, archive_total
+    Return {area: (bytes, entries)} for each storage area of a case.
+
+    Areas: REPORT_AREAS. entries counts files and directories (what the
+    file-count quota charges; see manage_utils.dir_usage).
     """
     caseroot = paths.get('caseroot', '')
     rundir   = paths.get('rundir', '')
@@ -116,23 +122,36 @@ def case_sizes(case, paths):
     run_path     = os.path.join(case_root(paths, 'rundir', case), case, 'run') if rundir else ''
     archive_path = os.path.join(case_root(paths, 'archive', case), case) if archive else ''
 
-    hist_bytes = 0
-    logs_bytes = 0
+    hist = [0, 0]
+    logs = [0, 0]
     for model in HIST_MODELS:
-        hist_bytes += dir_size_bytes(os.path.join(archive_path, model, 'hist'))
-        logs_bytes += dir_size_bytes(os.path.join(archive_path, model, 'logs'))
+        for acc, sub in ((hist, 'hist'), (logs, 'logs')):
+            b, n = dir_usage(os.path.join(archive_path, model, sub)) if archive_path else (0, 0)
+            acc[0] += b
+            acc[1] += n
 
-    rest_bytes = dir_size_bytes(os.path.join(archive_path, 'rest'))
+    def _u(path):
+        return dir_usage(path) if path else (0, 0)
 
     return {
-        'casedir':       dir_size_bytes(casedir_path),
-        'bld':           dir_size_bytes(bld_path),
-        'run':           dir_size_bytes(run_path),
-        'hist':          hist_bytes,
-        'logs':          logs_bytes,
-        'rest':          rest_bytes,
-        'archive_total': hist_bytes + logs_bytes + rest_bytes,
+        'casedir': _u(casedir_path),
+        'bld':     _u(bld_path),
+        'run':     _u(run_path),
+        'hist':    tuple(hist),
+        'logs':    tuple(logs),
+        'rest':    _u(os.path.join(archive_path, 'rest')) if archive_path else (0, 0),
     }
+
+
+def case_sizes(case, paths):
+    """
+    Return dict of size_bytes for each storage area of a case.
+    Keys: casedir, bld, run, hist, logs, rest, archive_total
+    """
+    u = case_usage(case, paths)
+    sizes = {area: u[area][0] for area in REPORT_AREAS}
+    sizes['archive_total'] = sizes['hist'] + sizes['logs'] + sizes['rest']
+    return sizes
 
 
 # ---------------------------------------------------------------------------
@@ -619,9 +638,16 @@ def cmd_report(args, paths):
       report --cached        Print last saved usage.yaml without scanning disk
 
     Columns: CASE | CASEDIR | BLD | RUN | HIST | LOGS | REST | TOTAL
+
+      --files                Show file+directory counts instead of sizes: what
+                             the file-count quota charges (usage.yaml keeps both)
+
+    Where `showquota` exists (Discover), a closing line gives the $NOBACKUP
+    file-count quota: used, quota, free, hard limit.
     """
     usage_path = getattr(args, 'usage_yaml', None) or DEFAULT_USAGE_YAML
     cached = getattr(args, 'cached', False)
+    files = getattr(args, 'files', False)
     requested = getattr(args, 'cases', None) or []
     prefix_filter = getattr(args, 'prefix', None)
 
@@ -641,7 +667,8 @@ def cmd_report(args, paths):
             return
         cases = sorted(cases_data.keys())
         print(f"(cached snapshot from {generated})")
-        _print_report_table(cases, cases_data)
+        _print_report_table(cases, cases_data, files)
+        _print_file_quota()
         return
 
     # Live scan
@@ -665,97 +692,103 @@ def cmd_report(args, paths):
 
     col_w = max(len(c) for c in cases) + 2
     cw = 11
-    header = (f"{'CASE':<{col_w}}  {'CASEDIR':>{cw}}  {'BLD':>{cw}}  {'RUN':>{cw}}  "
-              f"{'HIST':>{cw}}  {'LOGS':>{cw}}  {'REST':>{cw}}  {'TOTAL':>{cw}}")
+    header = _report_header(col_w, cw)
     print(header)
     print('-' * len(header))
 
     now_ts = datetime.datetime.now().replace(microsecond=0).isoformat()
     cases_data = {}
-    grand = {k: 0 for k in ('casedir_bytes', 'bld_bytes', 'run_bytes',
-                             'hist_bytes', 'logs_bytes', 'rest_bytes')}
+    grand = {}
     for case in cases:
-        sz = case_sizes(case, paths)
-        cd, bl, ru, hi, lo, re = (sz['casedir'], sz['bld'], sz['run'],
-                                   sz['hist'], sz['logs'], sz['rest'])
-        cases_data[case] = {
-            'casedir_bytes': cd,
-            'bld_bytes':     bl,
-            'run_bytes':     ru,
-            'hist_bytes':    hi,
-            'logs_bytes':    lo,
-            'rest_bytes':    re,
-            'updated':       now_ts,
-        }
-        for k, v in (('casedir_bytes', cd), ('bld_bytes', bl), ('run_bytes', ru),
-                     ('hist_bytes', hi), ('logs_bytes', lo), ('rest_bytes', re)):
-            grand[k] += v
-        print(f"{case:<{col_w}}  {fmt_size(cd):>{cw}}  {fmt_size(bl):>{cw}}  "
-              f"{fmt_size(ru):>{cw}}  {fmt_size(hi):>{cw}}  "
-              f"{fmt_size(lo):>{cw}}  {fmt_size(re):>{cw}}  "
-              f"{fmt_size(cd + bl + ru + hi + lo + re):>{cw}}")
+        u = case_usage(case, paths)
+        rec = {f'{a}_bytes': u[a][0] for a in REPORT_AREAS}
+        rec.update({f'{a}_files': u[a][1] for a in REPORT_AREAS})
+        rec['updated'] = now_ts
+        cases_data[case] = rec
+        for k, v in rec.items():
+            if k != 'updated':
+                grand[k] = grand.get(k, 0) + v
+        print(_report_row(case, rec, col_w, cw, files))
 
-    grand_total = sum(grand.values())
-    total_label = f"TOTAL ({len(cases_data)} cases)"
     print('-' * len(header))
-    print(f"{total_label:<{col_w}}  "
-          f"{fmt_size(grand['casedir_bytes']):>{cw}}  "
-          f"{fmt_size(grand['bld_bytes']):>{cw}}  "
-          f"{fmt_size(grand['run_bytes']):>{cw}}  "
-          f"{fmt_size(grand['hist_bytes']):>{cw}}  "
-          f"{fmt_size(grand['logs_bytes']):>{cw}}  "
-          f"{fmt_size(grand['rest_bytes']):>{cw}}  "
-          f"{fmt_size(grand_total):>{cw}}")
+    print(_report_row(f"TOTAL ({len(cases_data)} cases)", grand, col_w, cw, files))
 
     # Bare invocation: clobber usage.yaml with the full snapshot.
     # Named-case or --prefix filtered invocation: diagnostic print only, no yaml write.
-    if not requested and not prefix_filter:
-        caseroot = paths.get('caseroot', '')
+    full_scan = not requested and not prefix_filter
+    if full_scan:
         no_caseroot = sum(1 for c in cases if not os.path.isdir(os.path.join(case_root(paths, 'caseroot', c), c)))
         if no_caseroot:
             print(f"Note: {no_caseroot} of {len(cases)} cases have no caseroot directory (archive/rundir only).")
         save_usage_yaml(usage_path, cases_data, now_ts)
+    _print_file_quota(sum(grand.get(f'{a}_files', 0) for a in REPORT_AREAS)
+                      if full_scan else None)
 
 
-def _print_report_table(cases, cases_data):
-    """Print the aligned disk-usage table from a {case: bytes-dict} mapping."""
+def _report_header(col_w, cw):
+    return (f"{'CASE':<{col_w}}  "
+            + "  ".join(f"{a.upper():>{cw}}" for a in REPORT_AREAS)
+            + f"  {'TOTAL':>{cw}}")
+
+
+def _report_row(label, rec, col_w, cw, files=False):
+    """One table row from a usage record: sizes, or entry counts with files=True.
+
+    A snapshot written before file counts existed has no *_files keys; those
+    cells (and the total) print as '-'.
+    """
+    suffix = '_files' if files else '_bytes'
+    fmt = (lambda n: f"{n:,}") if files else fmt_size
+    vals = [rec.get(a + suffix) for a in REPORT_AREAS]
+    cells = ['-' if v is None else fmt(v) for v in vals]
+    total = '-' if any(v is None for v in vals) else fmt(sum(vals))
+    return (f"{label:<{col_w}}  "
+            + "  ".join(f"{c:>{cw}}" for c in cells)
+            + f"  {total:>{cw}}")
+
+
+def _print_file_quota(case_entries=None):
+    """Print the $NOBACKUP file-count quota line, when showquota can say.
+
+    case_entries: files+dirs held by every discovered case (full scan only),
+    to show how much of the fileset lies outside the case trees.
+    """
+    q = nobackup_file_quota()
+    if q is None:
+        return
+    used, quota, limit = q['used'], q['quota'], q['limit']
+    if quota:
+        print(f"File quota ({q['filesystem']}): {used:,} of {quota:,} files "
+              f"({100 * used / quota:.0f}%), {quota - used:,} free; "
+              f"hard limit {limit:,}")
+    else:
+        print(f"File quota ({q['filesystem']}): {used:,} files, no quota set")
+    if case_entries is not None:
+        print(f"  The cases above hold {case_entries:,} of them; the other "
+              f"{max(used - case_entries, 0):,} are outside the case trees.")
+
+
+def _print_report_table(cases, cases_data, files=False):
+    """Print the aligned usage table from a {case: usage-record} mapping."""
     col_w = max(len(c) for c in cases) + 2
     cw = 11
-    header = (f"{'CASE':<{col_w}}  {'CASEDIR':>{cw}}  {'BLD':>{cw}}  {'RUN':>{cw}}  "
-              f"{'HIST':>{cw}}  {'LOGS':>{cw}}  {'REST':>{cw}}  {'TOTAL':>{cw}}")
+    header = _report_header(col_w, cw)
     print(header)
     print('-' * len(header))
 
-    grand = {k: 0 for k in ('casedir_bytes', 'bld_bytes', 'run_bytes',
-                             'hist_bytes', 'logs_bytes', 'rest_bytes')}
+    grand = {}
     for case in cases:
-        d = cases_data.get(case, {})
-        cd = d.get('casedir_bytes', 0)
-        bl = d.get('bld_bytes',     0)
-        ru = d.get('run_bytes',     0)
-        hi = d.get('hist_bytes',    0)
-        lo = d.get('logs_bytes',    0)
-        re = d.get('rest_bytes',    0)
-        total = cd + bl + ru + hi + lo + re
-        for k, v in (('casedir_bytes', cd), ('bld_bytes', bl), ('run_bytes', ru),
-                     ('hist_bytes', hi), ('logs_bytes', lo), ('rest_bytes', re)):
-            grand[k] += v
-        print(f"{case:<{col_w}}  {fmt_size(cd):>{cw}}  {fmt_size(bl):>{cw}}  "
-              f"{fmt_size(ru):>{cw}}  {fmt_size(hi):>{cw}}  "
-              f"{fmt_size(lo):>{cw}}  {fmt_size(re):>{cw}}  "
-              f"{fmt_size(total):>{cw}}")
-
-    grand_total = sum(grand.values())
-    total_label = f"TOTAL ({len(cases)} cases)"
+        d = cases_data.get(case, {}) or {}
+        print(_report_row(case, d, col_w, cw, files))
+        for k, v in d.items():
+            if k != 'updated' and isinstance(v, int):
+                grand[k] = grand.get(k, 0) + v
+    # A key absent from any case (an old snapshot) must read '-', not a partial sum.
+    for k in list(grand):
+        if any(k not in (cases_data.get(c) or {}) for c in cases):
+            del grand[k]
     print('-' * len(header))
-    print(f"{total_label:<{col_w}}  "
-          f"{fmt_size(grand['casedir_bytes']):>{cw}}  "
-          f"{fmt_size(grand['bld_bytes']):>{cw}}  "
-          f"{fmt_size(grand['run_bytes']):>{cw}}  "
-          f"{fmt_size(grand['hist_bytes']):>{cw}}  "
-          f"{fmt_size(grand['logs_bytes']):>{cw}}  "
-          f"{fmt_size(grand['rest_bytes']):>{cw}}  "
-          f"{fmt_size(grand_total):>{cw}}")
+    print(_report_row(f"TOTAL ({len(cases)} cases)", grand, col_w, cw, files))
 
 
 # ---------------------------------------------------------------------------
@@ -1505,6 +1538,9 @@ def build_parser():
     p_report.add_argument('--cached', action='store_true',
                           help='Print last saved usage.yaml without scanning disk '
                                '(cannot combine with case names)')
+    p_report.add_argument('--files', action='store_true',
+                          help='Show file+directory counts (what the file-count '
+                               'quota charges) instead of sizes')
     p_report.add_argument('--usage-yaml', metavar='FILE', default=None, dest='usage_yaml',
                           help=f'Path to usage.yaml snapshot '
                                f'(default: usage.yaml next to this script)')
@@ -1527,8 +1563,11 @@ def build_parser():
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     _add_destructive_args(p_bld)
-    p_bld.add_argument('--logs-only', action='store_true',
-                       help='Remove only .o/.mod binary files, keep log files')
+    p_bld.add_argument('--logs-only', '--objects-only', action='store_true',
+                       dest='logs_only',
+                       help='Remove only the .o/.mod object files; keep cesm.exe, '
+                            'libraries and logs, so the case still runs '
+                            '(--objects-only is the same flag)')
 
     # ---- clean purge-restarts ----
     p_rest = clean_sub.add_parser(
