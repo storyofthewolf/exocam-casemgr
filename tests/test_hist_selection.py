@@ -86,6 +86,18 @@ class SelectionCase(unittest.TestCase):
         self.assertEqual(select_last_monthly_hist(os.path.join(self.d, 'nope'), 'atm', 12),
                          ([], None, None))
 
+    def test_refcase_files_excluded_when_case_given(self):
+        # A branch/hybrid run directory also holds the refcase's own cam.h0
+        # (copied in with the restart set); it is not one of the case's months.
+        _touch(self.d, _months('cam.h0', 1, 1, case='c')
+               + ['base.cam.h0.0050-12.nc', 'c_x.cam.h0.0002-01.nc'])
+        files, first, last = select_last_monthly_hist(self.d, 'atm', 24, case='c')
+        self.assertEqual(len(files), 12)
+        self.assertTrue(all(f.startswith('c.cam.h0.') for f in files))
+        self.assertEqual((first, last), ('0001-01', '0001-12'))
+        # Without a case name every case's files still count (old behaviour).
+        self.assertEqual(len(select_last_monthly_hist(self.d, 'atm', 24)[0]), 14)
+
     def test_no_matching_files(self):
         _touch(self.d, ['c.cam.h1.0001-01.nc'])
         self.assertEqual(select_last_monthly_hist(self.d, 'atm', 12), ([], None, None))

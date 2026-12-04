@@ -241,6 +241,17 @@ class CheckCase(unittest.TestCase):
         self.assertEqual(sorted(r['values']['F']['reason']), ['missing', 'non-finite or fill values'])
         self.assertIn('not 2-D', r['values']['Q']['reason'])
 
+    def test_refcase_month_in_rundir_not_counted(self):
+        # 2026-12-02: a clear-sky branch read 'fail' because its run dir held
+        # the clear-sky-off refcase's own cam.h0 (all-zero clear-sky fields).
+        for s in months(1, 1):
+            write_month(self.d, 'c', s, {'TS': const(1)})
+        write_month(self.d, 'base', '0050-12', {'TS': const(np.nan)})
+        r = self.run_check('TS', years=2)
+        self.assertEqual(r['window']['files'], 12)
+        self.assertEqual(r['window']['last'], '0001-12')
+        self.assertEqual(r['verdict'], 'pass')
+
     def test_window_and_short(self):
         for s in months(1, 3):
             write_month(self.d, 'c', s, {'TS': const(1)})

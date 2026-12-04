@@ -1028,7 +1028,7 @@ def _energy_balance(case, archive, n_months=12, keep_path=None):
 
     # The same selection rule datamgr avg uses (monthly cam.h0 only, avg
     # products excluded), so a --keep product equals the datamgr one.
-    selected, date_first, date_last = select_last_monthly_hist(hist_dir, 'atm', n_months)
+    selected, date_first, date_last = select_last_monthly_hist(hist_dir, 'atm', n_months, case=case)
     if not selected:
         print(f"  {case}: WARNING: no monthly cam.h0 files found — skipping --energy")
         return None

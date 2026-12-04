@@ -1407,7 +1407,7 @@ def cmd_avg_hist(args, paths):
             # monthly primary-stream files, avg products and other streams
             # excluded — so avg_last{N}yr means the same inputs in both tools.
             inputs, date_first, date_last = select_last_monthly_hist(
-                hist_dir, model, n_months)
+                hist_dir, model, n_months, case=case)
             if not inputs:
                 print(f"  {model}/hist: no monthly {MODEL_STEM.get(model, model)}."
                       f"{PRIMARY_HIST_STREAM.get(model, 'h0')} files found, skipping")

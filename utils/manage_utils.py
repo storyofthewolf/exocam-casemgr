@@ -451,7 +451,7 @@ def _hist_year(filename):
     return m.group(1) if m else None
 
 
-def select_last_monthly_hist(hist_dir, model, n_months):
+def select_last_monthly_hist(hist_dir, model, n_months, case=None):
     """Select the last *n_months* monthly primary-stream history files.
 
     The ONE history-selection rule shared by `runmgr.py check --energy` and
@@ -463,6 +463,10 @@ def select_last_monthly_hist(hist_dir, model, n_months):
 
     Only `<case>.<stem>.<stream>.YYYY-MM.nc` files count (see
     PRIMARY_HIST_STREAM); avg products and other streams are excluded.
+    With *case* given, only files named for that case count: a branch or
+    hybrid run directory also holds the refcase's own cam.h0 (copied in with
+    the restart set), and without the case name it was counted as one of the
+    case's months (2026-12-02, check --fields --source run).
     Lexicographic order is chronological for CESM date stems.
 
     Returns (files, date_first, date_last): basenames sorted ascending, and
@@ -471,7 +475,8 @@ def select_last_monthly_hist(hist_dir, model, n_months):
     """
     stem = MODEL_STEM.get(model, model)
     stream = PRIMARY_HIST_STREAM.get(model, 'h0')
-    pat = re.compile(r'\.' + re.escape(stem) + r'\.' + re.escape(stream)
+    lead = (r'^' + re.escape(case)) if case else ''
+    pat = re.compile(lead + r'\.' + re.escape(stem) + r'\.' + re.escape(stream)
                      + r'\.(\d{4}-\d{2})\.nc$')
     try:
         names = os.listdir(hist_dir)
