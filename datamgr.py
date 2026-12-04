@@ -216,12 +216,17 @@ def cmd_purge_bld(args, paths):
     """
     Delete build artifacts in rundir/<case>/bld/.
 
-    The bld/ directory contains compiled .o/.mod files and build logs. It is
-    safe to delete after a successful build — the model executable lives in
-    run/ and is not affected.
+    bld/ is the case's EXEROOT: it holds the compiled .o/.mod files, the
+    component libraries, the build logs AND the model executable (cesm.exe).
+    Deleting the whole directory deletes cesm.exe, so the case cannot run
+    again until it is rebuilt (build.py rebuild / <case>.build).
 
-    Use --logs-only to keep the bld/ directory but remove only the large
-    binary object files (.o, .mod), preserving build logs.
+    Use --logs-only to remove only the object files (.o, .mod). That keeps
+    cesm.exe, the libraries and the build logs, so the case still runs and
+    continues without a rebuild; the next build after a SourceMods edit is
+    a full recompile rather than an incremental one. The .o/.mod files are
+    ~90% of a build's ~1,500 files, so this is the lever for the file-count
+    quota.
     """
     rundir = paths.get('rundir', '')
     if not rundir:
@@ -257,7 +262,9 @@ def cmd_purge_bld(args, paths):
                 print(f"  {case}: removed {len(obj_files)} object files ({fmt_size(obj_size)} freed)")
         else:
             print(f"  [{label}] delete entire bld/ directory "
-                  f"({fmt_size(size)}) for {case}")
+                  f"({fmt_size(size)}) for {case}, cesm.exe included: "
+                  f"the case needs a rebuild before it runs again "
+                  f"(--logs-only keeps it)")
 
             def _do(case=case, bld=bld, size=size):
                 shutil.rmtree(bld)
