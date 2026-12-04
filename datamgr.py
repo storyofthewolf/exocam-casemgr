@@ -68,6 +68,7 @@ from utils.manage_utils import (
     ACTIVE_STATUSES, is_sandbox_case,
     DEFAULT_CONFIG, load_paths,
     dir_size_bytes, dir_usage, nobackup_file_quota,
+    file_quota_line, bld_object_files,
     fmt_size, list_files_with_size, discover_cases,
     _hist_year, _hist_keep_years_filter, hist_info_line, restart_sets,
     preview_hint, announce_batch, _require_cases,
@@ -266,11 +267,7 @@ def cmd_purge_bld(args, paths):
             continue
         size = dir_size_bytes(bld)
         if args.logs_only:
-            obj_files = []
-            for dirpath, _, filenames in os.walk(bld):
-                for f in filenames:
-                    if f.endswith(('.o', '.mod')):
-                        obj_files.append(os.path.join(dirpath, f))
+            obj_files = bld_object_files(bld)
             obj_size = sum(os.path.getsize(f) for f in obj_files)
             print(f"  [{label}] delete {len(obj_files)} object files "
                   f"({fmt_size(obj_size)}) from {bld}")
@@ -756,13 +753,8 @@ def _print_file_quota(case_entries=None):
     q = nobackup_file_quota()
     if q is None:
         return
-    used, quota, limit = q['used'], q['quota'], q['limit']
-    if quota:
-        print(f"File quota ({q['filesystem']}): {used:,} of {quota:,} files "
-              f"({100 * used / quota:.0f}%), {quota - used:,} free; "
-              f"hard limit {limit:,}")
-    else:
-        print(f"File quota ({q['filesystem']}): {used:,} files, no quota set")
+    used = q['used']
+    print(file_quota_line(q))
     if case_entries is not None:
         print(f"  The cases above hold {case_entries:,} of them; the other "
               f"{max(used - case_entries, 0):,} are outside the case trees.")

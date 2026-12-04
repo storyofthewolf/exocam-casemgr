@@ -286,6 +286,79 @@ def nobackup_file_quota(timeout=30):
     return parse_showquota(r.stdout)
 
 
+def file_quota_line(q):
+    """One-line summary of a nobackup_file_quota() record."""
+    used, quota, limit = q['used'], q['quota'], q['limit']
+    if not quota:
+        return f"File quota ({q['filesystem']}): {used:,} files, no quota set"
+    return (f"File quota ({q['filesystem']}): {used:,} of {quota:,} files "
+            f"({100 * used / quota:.0f}%), {quota - used:,} free; "
+            f"hard limit {limit:,}")
+
+
+#: Compiler outputs in a CESM bld/ tree: ~90% of its ~1,500 files, and needed
+#: only for an incremental rebuild. cesm.exe, the libraries and logs stay.
+BLD_OBJECT_SUFFIXES = ('.o', '.mod')
+
+
+def bld_object_files(bld):
+    """Paths of the .o/.mod files under a case's bld/ (EXEROOT); [] if absent."""
+    found = []
+    for dirpath, _, filenames in os.walk(bld):
+        for f in filenames:
+            if f.endswith(BLD_OBJECT_SUFFIXES):
+                found.append(os.path.join(dirpath, f))
+    return found
+
+
+def _has_cam_h0(case, directory):
+    """True if `directory` holds at least one <case>.cam.h0.*.nc file."""
+    prefix = f"{case}.cam.h0."
+    try:
+        with os.scandir(directory) as it:
+            return any(e.name.startswith(prefix) and e.name.endswith('.nc')
+                       for e in it)
+    except OSError:
+        return False
+
+
+def purgeable_bld_objects(case, paths):
+    """Object files a case no longer needs, or [] when none can safely go.
+
+    A case qualifies when all of these hold, all read from disk, so any
+    session can judge it whatever launched the case:
+      - it is not a sandbox (sbx_) case: those are patched and rebuilt;
+      - bld/cesm.exe exists, and no object is newer than it (a newer one
+        means a build is running or failed part-way);
+      - the run has written output: a <case>.cam.h0 file in the archive's
+        atm/hist or in the run directory.
+    Removing the objects (datamgr.py clean purge-bld --objects-only) keeps
+    cesm.exe, so the case still runs; only the next rebuild is a full one.
+    """
+    if is_sandbox_case(case):
+        return []
+    rundir = case_root(paths, 'rundir', case)
+    if not rundir:
+        return []
+    bld = os.path.join(rundir, case, 'bld')
+    try:
+        exe_mtime = os.stat(os.path.join(bld, 'cesm.exe')).st_mtime
+    except OSError:
+        return []
+    archive = case_root(paths, 'archive', case)
+    if not ((archive and _has_cam_h0(case, os.path.join(archive, case, 'atm', 'hist')))
+            or _has_cam_h0(case, os.path.join(rundir, case, 'run'))):
+        return []
+    objs = bld_object_files(bld)
+    for f in objs:
+        try:
+            if os.stat(f).st_mtime > exe_mtime:
+                return []
+        except OSError:
+            pass
+    return objs
+
+
 def dir_size_bytes(path):
     """Return total bytes under path, or 0 if path doesn't exist.
 

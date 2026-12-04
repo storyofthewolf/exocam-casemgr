@@ -64,6 +64,7 @@ from utils.manage_utils import (
     _hist_year, hist_info_line, restart_sets, submit_case,
     _require_cases, announce_batch, preview_hint,
     case_paths, case_root,
+    purgeable_bld_objects, nobackup_file_quota, file_quota_line,
     EXIT_FAILED, EXIT_USAGE, EXIT_PARTIAL,
 )
 from utils import fields_check
@@ -1237,6 +1238,14 @@ def cmd_check(args, paths):
 
     --info also prints the last recorded job (id, submit time, verb).
 
+    Build-object reminder: after the status lines, check names any checked
+    case whose bld/ still holds .o/.mod files once the run has written a
+    cam.h0 file (cesm.exe present and newer than every object; sbx_ cases
+    excluded), with the `datamgr.py clean purge-bld ... --objects-only`
+    command and, where showquota exists, the nobackup file-quota line. It
+    prints only, and is silent when no case qualifies. Not shown with --dir
+    or --fields --json.
+
     --info: additionally print per-model hist file count, year span, and size
             (atm, lnd, ice) and restart set count, led by a TOTAL line summing
             bytes across every reported location (archive hist + rest + run).
@@ -1578,7 +1587,42 @@ def cmd_check(args, paths):
             print(f"{c:<{max_name_len}}  [NOT_FOUND]")
             for line in fields_check.render_text(fields_records[c], plan['derived']):
                 print(line)
+
+    _bld_objects_reminder(cases, paths)
+
+    if plan is not None:
         return _fields_exit_code(fields_records.values())
+
+
+def _bld_objects_reminder(cases, paths):
+    """Name the checked cases whose build objects can go, with the command.
+
+    The reminder sits here, not in the launch skill, because `check` is what
+    every later session runs on a case, whatever session launched it; the
+    test is read from disk (manage_utils.purgeable_bld_objects). It prints
+    only; nothing is removed. Silent when no checked case qualifies.
+    """
+    found = []
+    for case in cases:
+        objs = purgeable_bld_objects(case, paths)
+        if objs:
+            found.append((case, len(objs)))
+    if not found:
+        return
+    total = sum(n for _, n in found)
+    noun = 'case has' if len(found) == 1 else 'cases have'
+    print()
+    print(f"Build objects: {len(found)} checked {noun} output and still hold "
+          f"{total:,} .o/.mod files that no run needs:")
+    width = max(len(c) for c, _ in found)
+    for case, n in found:
+        print(f"  {case:<{width}}  {n:>6,}")
+    names = ' '.join(c for c, _ in found)
+    print(f"  Remove them, keeping cesm.exe (preview first):\n"
+          f"    python datamgr.py clean purge-bld {names} --objects-only")
+    q = nobackup_file_quota()
+    if q is not None:
+        print(f"  {file_quota_line(q)}")
 
 
 def _fields_exit_code(records):
