@@ -70,7 +70,7 @@ The matrix has a `base` section (shared defaults) and a `cases` list. Each case 
 
 | Group | Keys |
 |---|---|
-| CESM config | `config_type`, `exort_pkg`, `cloud_scheme`, `nlev`, `mach`, `stop_option`, `stop_n`, `rest_n`, `resubmit`, `ntasks` |
+| CESM config | `config_type`, `exort_pkg`, `cloud_scheme`, `nlev`, `mach`, `stop_option`, `stop_n`, `rest_n`, `resubmit`, `ntasks`, `cppdefs` (one CPP macro for CAM's configure, e.g. `EXORT_SRF_EMISS`), `co2_cloud_rt` (default true: a `do_exo_condense_co2` case on `exort` gets `-DEXORT_CO2CLD`, CO2 ice cloud radiation) |
 | HPC batch | `account` (SLURM charge account), `job_name` (short queue label, per-case) |
 | Run type | `run_type` (`startup`/`branch`/`hybrid`), `run_refcase`, `run_refdate`, `brnch_retain_casename` |
 | Atmospheric composition | `exo_co2bar`, `exo_ch4bar`, `exo_h2bar`, `exo_o2bar`, `exo_c2h6bar`, `exo_nh3bar`, `exo_cobar`, `exo_n2bar_explicit` |
@@ -364,7 +364,7 @@ A CASE directory is recognized by the presence of `SourceMods/src.share/exoplane
 | `user_nl_cam` | `ncdata` (+ pressure/level parsed from filename), `carma_params`, `volc_params` |
 | `user_nl_clm` | `finidat`, `fsurdat` (land/mixed only) |
 | `user_docn.streams.txt.som` | `som_pop_frc_file` (aqua/mixed only) |
-| `env_build.xml` | `nlev`, `exort_pkg`, `cloud_scheme` |
+| `env_build.xml` | `nlev`, `exort_pkg`, `cloud_scheme`, `cppdefs`, `co2_cloud_rt` (with `do_exo_condense_co2`: `-nadv`, `-cppdefs -DEXORT_CO2CLD`) |
 | `env_run.xml` | `run_type`, `run_refcase`, `run_refdate`, `brnch_retain_casename` |
 
 The output YAML is organized into named groups:

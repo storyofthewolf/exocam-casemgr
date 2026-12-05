@@ -672,6 +672,30 @@ def _co2_condense_nadv_opt(spec):
     return f"-nadv {STOCK_NADV[scheme] + 1}"
 
 
+# CPP macros for CAM's configure (-cppdefs), e.g. ExoRT 2.0's optional physics
+# (src.cam.exort/exo_radiation_cam_intr.F90: EXORT_CO2CLD, EXORT_CARMA,
+# EXORT_SRF_EMISS). A CO2-condensing case on src.cam.exort gets EXORT_CO2CLD
+# (the CO2 ice cloud radiative effect) unless co2_cloud_rt is false; `cppdefs`
+# (a name or a list of names) adds others. cam.buildnml.csh passes
+# CAM_CONFIG_OPTS to configure unquoted, so -cppdefs can carry one macro only:
+# '-DA -DB' would split into two words.
+def _cppdefs_opt(spec):
+    """'-cppdefs -DNAME' for the case, else ''."""
+    extra = spec.get('cppdefs') or []
+    names = [extra] if isinstance(extra, str) else list(extra)
+    names = [str(n).strip() for n in names]
+    names = [n[2:] if n.startswith('-D') else n for n in names]
+    if (str(spec.get('do_exo_condense_co2', 'false')).lower() == 'true'
+            and spec.get('exort_pkg') == 'exort'
+            and str(spec.get('co2_cloud_rt', 'true')).lower() == 'true'
+            and 'EXORT_CO2CLD' not in names):
+        names.append('EXORT_CO2CLD')
+    if len(names) > 1:
+        raise SystemExit(f"cppdefs: CAM_CONFIG_OPTS can pass one CPP macro, got {names} "
+                         f"(cam.buildnml.csh splits the -cppdefs string on spaces)")
+    return f"-cppdefs -D{names[0]}" if names else ''
+
+
 def compute_n2bar(spec):
     """Return explicit n2bar if set, else 1 - sum(others) for <=1 bar atmospheres."""
     if 'exo_n2bar_explicit' in spec:
@@ -2374,6 +2398,9 @@ def generate_shell_script(case_name, spec, registry, ic_file, outdir, exoplanet_
     nadv_opt    = _co2_condense_nadv_opt(spec)
     if nadv_opt:
         cloud_opts = f"{cloud_opts} {nadv_opt}".strip()
+    cppdefs_opt = _cppdefs_opt(spec)
+    if cppdefs_opt:
+        cloud_opts = f"{cloud_opts} {cppdefs_opt}".strip()
     pstd        = compute_pstd_from_spec(spec)
 
     # solar file: use spec override, or build default from registry

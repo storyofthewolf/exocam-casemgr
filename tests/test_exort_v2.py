@@ -252,6 +252,20 @@ class ExoCAM2Template(unittest.TestCase):
         self.assertEqual(build._co2_condense_nadv_opt({'do_exo_condense_co2': False}), '')
         self.assertEqual(build._co2_condense_nadv_opt({}), '')
 
+    def test_co2_condensation_turns_on_co2_cloud_radiation(self):
+        on = {'do_exo_condense_co2': True, 'exort_pkg': 'exort'}
+        self.assertEqual(build._cppdefs_opt(on), '-cppdefs -DEXORT_CO2CLD')
+        self.assertEqual(build._cppdefs_opt({**on, 'co2_cloud_rt': False}), '')
+        self.assertEqual(build._cppdefs_opt({**on, 'exort_pkg': 'n68equiv'}), '')
+        self.assertEqual(build._cppdefs_opt({'exort_pkg': 'exort'}), '')
+        self.assertEqual(build._cppdefs_opt({'cppdefs': '-DEXORT_SRF_EMISS'}),
+                         '-cppdefs -DEXORT_SRF_EMISS')
+        self.assertEqual(build._cppdefs_opt({**on, 'cppdefs': ['EXORT_CO2CLD']}),
+                         '-cppdefs -DEXORT_CO2CLD')
+        # configure gets CAM_CONFIG_OPTS unquoted: one macro only
+        with self.assertRaises(SystemExit):
+            build._cppdefs_opt({**on, 'cppdefs': ['EXORT_SRF_EMISS']})
+
 
 class DiffTool(unittest.TestCase):
     def test_roots_for_package(self):
