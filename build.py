@@ -1846,13 +1846,41 @@ def _build_docn_update_block(spec):
         return []
     dirname  = os.path.dirname(val)
     basename = os.path.basename(val)
+    target = 'user_docn.streams.txt.som'
+    # The stream file puts each tag and its value on separate lines:
+    #     <filePath>
+    #        /path/to/dir
+    #     </filePath>
+    # The previous line-oriented sed ('s|<filePath>.*</filePath>|...|') never
+    # matched that layout, so som_pop_frc_file was a silent no-op and cases
+    # ran on the template's forcing file (found 2026-12-05,
+    # sbx_co2c_marsaqua_on1). Replace the value line after <filePath> and
+    # <fileNames> inside <fieldInfo> (the domain block is left alone), then
+    # verify, so a template of any other shape stops the build.
+    edit = (
+        '/<fieldInfo>/ {inf = 1} '
+        '/<\\/fieldInfo>/ {inf = 0} '
+        'inf && prev ~ /<filePath>/  {match($0, /^[[:space:]]*/); $0 = substr($0, 1, RLENGTH) dir} '
+        'inf && prev ~ /<fileNames>/ {match($0, /^[[:space:]]*/); $0 = substr($0, 1, RLENGTH) file} '
+        '{prev = $0; print}'
+    )
+    show = (
+        '/<fieldInfo>/ {inf = 1} '
+        '/<\\/fieldInfo>/ {inf = 0} '
+        'inf && prev ~ /<filePath>/  {d = $0; gsub(/^[[:space:]]+|[[:space:]]+$/, "", d)} '
+        'inf && prev ~ /<fileNames>/ {f = $0; gsub(/^[[:space:]]+|[[:space:]]+$/, "", f)} '
+        '{prev = $0} END {print d "/" f}'
+    )
     return [
         "",
-        "# Update SOM ocean forcing file in user_docn.streams.txt.som",
-        f"sed -i 's|<filePath>.*</filePath>|<filePath>\\n            {dirname}\\n         </filePath>|2' "
-        "user_docn.streams.txt.som",
-        f"sed -i 's|<fileNames>.*pop_frc.*</fileNames>|<fileNames>\\n            {basename}\\n         </fileNames>|' "
-        "user_docn.streams.txt.som",
+        f"# Set the SOM ocean forcing file in {target} (fieldInfo), then verify",
+        f"awk -v dir={shlex.quote(dirname)} -v file={shlex.quote(basename)} "
+        f"{shlex.quote(edit)} {target} > {target}.tmp && mv {target}.tmp {target} || exit 1",
+        f"som_got=$(awk {shlex.quote(show)} {target})",
+        f'if [ "$som_got" != {shlex.quote(val)} ]; then',
+        f'  echo "ERROR: som_pop_frc_file: {target} fieldInfo names \'$som_got\', not {val}."',
+        f'  exit 1',
+        f'fi',
     ]
 
 
