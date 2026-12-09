@@ -76,6 +76,8 @@ EXO_PARAMS = {
     'do_am_fixes', 'do_am_fix_lbl',
     'do_exo_clouds', 'do_exo_haze',
     'do_exo_condense_co2',   # ExoCAM 2.0 co2-condense branch (EXOCAM2_PLAN.md Phase 3b)
+    # CLM soil colour 21 albedos (src.clm iniTimeConst.F90), the land configs' bare ground
+    'exo_lnd_albvis_dry', 'exo_lnd_albifr_dry', 'exo_lnd_albvis_sat', 'exo_lnd_albifr_sat',
     'Tmax', 'swFluxLimit', 'lwFluxLimit',
 }
 
@@ -132,6 +134,8 @@ PARAM_TYPES = {
     'do_am_fixes': 'bool', 'do_am_fix_lbl': 'bool',
     'do_exo_clouds': 'bool', 'do_exo_haze': 'bool',
     'do_exo_condense_co2': 'bool',
+    'exo_lnd_albvis_dry': 'real', 'exo_lnd_albifr_dry': 'real',
+    'exo_lnd_albvis_sat': 'real', 'exo_lnd_albifr_sat': 'real',
     # matrix run/control fields
     'nlev': 'int', 'stop_n': 'int', 'rest_n': 'int', 'resubmit': 'int',
     'ntasks': 'int',

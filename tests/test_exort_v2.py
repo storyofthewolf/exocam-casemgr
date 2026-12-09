@@ -244,6 +244,12 @@ class ExoCAM2Template(unittest.TestCase):
         self.assertIn('do_exo_condense_co2', build.EXO_PARAMS)
         self.assertEqual(build.PARAM_TYPES['do_exo_condense_co2'], 'bool')
 
+    def test_land_albedo_is_matrix_settable(self):
+        for k in ('exo_lnd_albvis_dry', 'exo_lnd_albifr_dry',
+                  'exo_lnd_albvis_sat', 'exo_lnd_albifr_sat'):
+            self.assertIn(k, build.EXO_PARAMS)
+            self.assertEqual(build.PARAM_TYPES[k], 'real')
+
     def test_co2_condensation_adds_one_advected_tracer(self):
         # CLDICE_CO2 needs a constituent slot: -nadv = stock count + 1
         self.assertEqual(build._co2_condense_nadv_opt({'do_exo_condense_co2': True}), '-nadv 4')
