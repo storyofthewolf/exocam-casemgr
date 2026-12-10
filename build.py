@@ -78,6 +78,8 @@ EXO_PARAMS = {
     'do_exo_condense_co2',   # ExoCAM 2.0 co2-condense branch (EXOCAM2_PLAN.md Phase 3b)
     # CLM soil colour 21 albedos (src.clm iniTimeConst.F90), the land configs' bare ground
     'exo_lnd_albvis_dry', 'exo_lnd_albifr_dry', 'exo_lnd_albvis_sat', 'exo_lnd_albifr_sat',
+    # specific heat of CO2 gas, J/kg/K (feeds the derived exo_cpdair)
+    'cpco2',
     'Tmax', 'swFluxLimit', 'lwFluxLimit',
 }
 
@@ -136,6 +138,7 @@ PARAM_TYPES = {
     'do_exo_condense_co2': 'bool',
     'exo_lnd_albvis_dry': 'real', 'exo_lnd_albifr_dry': 'real',
     'exo_lnd_albvis_sat': 'real', 'exo_lnd_albifr_sat': 'real',
+    'cpco2': 'real',
     # matrix run/control fields
     'nlev': 'int', 'stop_n': 'int', 'rest_n': 'int', 'resubmit': 'int',
     'ntasks': 'int',

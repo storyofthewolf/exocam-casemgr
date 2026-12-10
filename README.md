@@ -82,6 +82,7 @@ The matrix has a `base` section (shared defaults) and a `cases` list. Each case 
 | Ocean/SOM forcing | `som_pop_frc_file` (aqua/mixed configs only) |
 | CLM land files | `finidat`, `fsurdat` (land/mixed configs only) |
 | CLM bare-ground albedo | `exo_lnd_albvis_dry`, `exo_lnd_albifr_dry`, `exo_lnd_albvis_sat`, `exo_lnd_albifr_sat` (soil colour 21, the land configs' surface; dry soil takes min(sat + 0.11, dry)) |
+| CO2 specific heat | `cpco2` (J/kg/K; the derived `exo_cpdair` follows) |
 | CARMA aerosols | `carma_params` dict (if `do_exo_rt_carma: true`) |
 | Volcanic forcing | `volc_params` dict (if `do_exo_simplevolc: true`) |
 

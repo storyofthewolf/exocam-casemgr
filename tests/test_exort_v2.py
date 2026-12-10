@@ -250,6 +250,14 @@ class ExoCAM2Template(unittest.TestCase):
             self.assertIn(k, build.EXO_PARAMS)
             self.assertEqual(build.PARAM_TYPES[k], 'real')
 
+    def test_cpco2_is_matrix_settable(self):
+        self.assertIn('cpco2', build.EXO_PARAMS)
+        self.assertEqual(build.PARAM_TYPES['cpco2'], 'real')
+        line = "  real(r8), parameter :: cpco2  = 0.846e3_r8\n"
+        m = build._RE_PARAM_LINE.match(line)
+        self.assertIsNotNone(m)
+        self.assertEqual(m.group(2), 'cpco2')
+
     def test_co2_condensation_adds_one_advected_tracer(self):
         # CLDICE_CO2 needs a constituent slot: -nadv = stock count + 1
         self.assertEqual(build._co2_condense_nadv_opt({'do_exo_condense_co2': True}), '-nadv 4')
