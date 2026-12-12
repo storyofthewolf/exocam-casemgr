@@ -258,6 +258,15 @@ class ExoCAM2Template(unittest.TestCase):
         self.assertIsNotNone(m)
         self.assertEqual(m.group(2), 'cpco2')
 
+    def test_co2_cloud_microphysics_is_matrix_settable(self):
+        for k in ('exo_co2_ncloud', 'exo_co2_supersat'):
+            self.assertIn(k, build.EXO_PARAMS)
+            self.assertEqual(build.PARAM_TYPES[k], 'real')
+        line = "  real(r8), public, parameter :: exo_co2_ncloud    = 1.0e5_r8   ! nuclei per kg\n"
+        m = build._RE_PARAM_LINE.match(line)
+        self.assertIsNotNone(m)
+        self.assertEqual(m.group(2), 'exo_co2_ncloud')
+
     def test_co2_condensation_adds_one_advected_tracer(self):
         # CLDICE_CO2 needs a constituent slot: -nadv = stock count + 1
         self.assertEqual(build._co2_condense_nadv_opt({'do_exo_condense_co2': True}), '-nadv 4')

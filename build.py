@@ -80,6 +80,8 @@ EXO_PARAMS = {
     'exo_lnd_albvis_dry', 'exo_lnd_albifr_dry', 'exo_lnd_albvis_sat', 'exo_lnd_albifr_sat',
     # specific heat of CO2 gas, J/kg/K (feeds the derived exo_cpdair)
     'cpco2',
+    # CO2 ice-cloud microphysics: nuclei per kg of air, nucleation saturation ratio
+    'exo_co2_ncloud', 'exo_co2_supersat',
     'Tmax', 'swFluxLimit', 'lwFluxLimit',
 }
 
@@ -139,6 +141,7 @@ PARAM_TYPES = {
     'exo_lnd_albvis_dry': 'real', 'exo_lnd_albifr_dry': 'real',
     'exo_lnd_albvis_sat': 'real', 'exo_lnd_albifr_sat': 'real',
     'cpco2': 'real',
+    'exo_co2_ncloud': 'real', 'exo_co2_supersat': 'real',
     # matrix run/control fields
     'nlev': 'int', 'stop_n': 'int', 'rest_n': 'int', 'resubmit': 'int',
     'ntasks': 'int',
