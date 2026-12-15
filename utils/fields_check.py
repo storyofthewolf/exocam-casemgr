@@ -302,7 +302,7 @@ def run_fields_check(case, hist_dir, source, plan, spec, sets_md5,
                         'export PATH="$HPC_PYTHON_BIN:$PATH" in the payload (site Python env)')
     if not os.path.isdir(hist_dir):
         return _skipped(record, f"directory not found: {hist_dir}")
-    files, first, last = select_last_monthly_hist(hist_dir, 'atm', n_req)
+    files, first, last = select_last_monthly_hist(hist_dir, 'atm', n_req, case=case)
     if not files:
         return _skipped(record, f"no monthly cam.h0 files in {hist_dir}")
     win = record['window']

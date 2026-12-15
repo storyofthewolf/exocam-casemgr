@@ -301,7 +301,7 @@ def _hist_year(filename):
     return m.group(1) if m else None
 
 
-def select_last_monthly_hist(hist_dir, model, n_months):
+def select_last_monthly_hist(hist_dir, model, n_months, case=None):
     """Select the last *n_months* monthly primary-stream history files.
 
     The ONE history-selection rule shared by `runmgr.py check --energy` and
@@ -315,6 +315,12 @@ def select_last_monthly_hist(hist_dir, model, n_months):
     PRIMARY_HIST_STREAM); avg products and other streams are excluded.
     Lexicographic order is chronological for CESM date stems.
 
+    With *case*, only files named `<case>.` count. A run directory holds the
+    parent's staged history files after a hybrid or branch start (e.g.
+    `mars_ref.cam.h0.0030-12.nc` beside `<case>.cam.h0.0001-01.nc`); without
+    the case filter the parent's later date sorted last and was taken as the
+    case's newest month (found 2026-12-12, `check --fields --source run`).
+
     Returns (files, date_first, date_last): basenames sorted ascending, and
     the YYYY-MM stems of the first and last selected file. ([], None, None)
     if the directory is missing/unreadable or holds no matching file.
@@ -327,8 +333,10 @@ def select_last_monthly_hist(hist_dir, model, n_months):
         names = os.listdir(hist_dir)
     except OSError:
         return [], None, None
+    prefix = f"{case}." if case else ''
     dated = sorted((m.group(1), f) for f in names
-                   for m in [pat.search(f)] if m and 'avg' not in f)
+                   for m in [pat.search(f)] if m and 'avg' not in f
+                   and f.startswith(prefix))
     if not dated:
         return [], None, None
     if n_months > 0:

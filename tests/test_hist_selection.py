@@ -86,6 +86,23 @@ class SelectionCase(unittest.TestCase):
         self.assertEqual(select_last_monthly_hist(os.path.join(self.d, 'nope'), 'atm', 12),
                          ([], None, None))
 
+    def test_case_filter_excludes_staged_parent_files(self):
+        # A run directory after a hybrid start: the parent's staged h0 (a later
+        # model date) sits beside the case's own months. With case= it is
+        # never selected; without, it sorts last (the 2026-12-12 bug).
+        _touch(self.d, _months('cam.h0', 1, 1, case='kid') + ['mars_ref.cam.h0.0030-12.nc'])
+        files, first, last = select_last_monthly_hist(self.d, 'atm', 12, case='kid')
+        self.assertEqual(len(files), 12)
+        self.assertEqual(last, '0001-12')
+        self.assertTrue(all(f.startswith('kid.') for f in files))
+        files, _, last = select_last_monthly_hist(self.d, 'atm', 12)
+        self.assertEqual(last, '0030-12')
+
+    def test_case_filter_needs_the_dot(self):
+        # 'kid' must not match 'kid2.' files.
+        _touch(self.d, _months('cam.h0', 1, 1, case='kid2'))
+        self.assertEqual(select_last_monthly_hist(self.d, 'atm', 12, case='kid'), ([], None, None))
+
     def test_no_matching_files(self):
         _touch(self.d, ['c.cam.h1.0001-01.nc'])
         self.assertEqual(select_last_monthly_hist(self.d, 'atm', 12), ([], None, None))
